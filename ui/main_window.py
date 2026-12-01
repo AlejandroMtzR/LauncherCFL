@@ -16,6 +16,7 @@ from .play_worker import PlayWorker
 from core.game_launcher import launch_minecraft
 from core import game_launcher
 from core import accounts
+from core import launcherUpdate
 
 WIN_DEFAULT_W = 1180
 WIN_DEFAULT_H = 740
@@ -46,7 +47,7 @@ class _EdgeHandle(QWidget):
 
 
 class MainWindow(QWidget):
-    def __init__(self, resource_fn=None):
+    def __init__(self, resource_fn=None, self_test=False):
         super().__init__()
         self._resource_fn = resource_fn
         self.setWindowTitle("CFL Launcher")
@@ -76,9 +77,12 @@ class MainWindow(QWidget):
         self._game_timer = QTimer(self)
         self._game_timer.setInterval(2000)
         self._game_timer.timeout.connect(self._poll_game_running)
-        self._game_timer.start()
 
         self._build()
+        if self_test:
+            # --self-test: solo comprobar que toda la interfaz se construye.
+            return
+        self._game_timer.start()
         self._restore_geometry()
         QTimer.singleShot(100, self._start_check)
 
@@ -302,17 +306,49 @@ class MainWindow(QWidget):
 
     # ── Verificación inicial ──────────────────────────────────────
     def _start_check(self):
-        self._splash.set_status("Verificando launcher...")
+        info = launcherUpdate.startup_info
+        if info.get("updated_to"):
+            self._splash.set_status(f"✅ Launcher actualizado a v{info['updated_to']}")
+        else:
+            self._splash.set_status("Verificando launcher...")
         self._launcher_update_thread = LauncherUpdateWorker()
         self._launcher_update_thread.status.connect(self._splash.set_status)
         self._launcher_update_thread.progress.connect(self._splash.set_progress)
         self._launcher_update_thread.done.connect(self._on_launcher_check_done)
+        self._launcher_update_thread.failed.connect(self._on_launcher_update_failed)
         self._launcher_update_thread.start()
+
+    def _on_launcher_update_failed(self, error):
+        self._launcher_update_error = error
+        if getattr(self, "_launcher_updating", False):
+            # No se pudo entregar al actualizador: seguir con el launcher actual.
+            self._launcher_updating = False
+            self._on_launcher_check_done(False)
+
+    def _report_launcher_update(self):
+        """Resultado de la actualización del launcher, visible en el registro."""
+        info = launcherUpdate.startup_info
+        log = self._main.append_log
+        if info.get("updated_to"):
+            src = f" desde v{info['updated_from']}" if info.get("updated_from") else ""
+            log(f"✅ Launcher actualizado correctamente a v{info['updated_to']}{src}")
+        if info.get("failed_target"):
+            log(f"⚠️ La actualización a v{info['failed_target']} no quedó aplicada; "
+                f"sigues en v{launcherUpdate.LAUNCHER_VERSION}. Se reintentará.")
+        if info.get("note"):
+            log("⚠️ " + info["note"])
+        err = getattr(self, "_launcher_update_error", "")
+        if err:
+            log(f"⚠️ No se pudo actualizar el launcher: {err}. Se reintentará al reabrir.")
 
     def _on_launcher_check_done(self, updated):
         if updated:
+            self._launcher_updating = True
             self._splash.set_status("Actualizando launcher, reiniciando...")
             return
+        if getattr(self, "_launcher_check_finished", False):
+            return
+        self._launcher_check_finished = True
         self._splash.set_status("Verificando modpack...")
         self._splash.hide_progress()
         self._run_check_worker()
@@ -377,11 +413,14 @@ class MainWindow(QWidget):
         self._stack.setCurrentWidget(self._account_screen)
 
     def _show_main(self):
+        first = not self._main_shown
         self._splash.stop()
         self._stack.setCurrentWidget(self._main)
         self._main_shown = True
         self._main.set_account(self._account)
         self._apply_check_state()
+        if first:
+            self._report_launcher_update()
 
     def _apply_check_state(self):
         state = getattr(self, "_check_state", "ready")

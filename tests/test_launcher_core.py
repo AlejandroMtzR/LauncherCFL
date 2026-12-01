@@ -249,15 +249,12 @@ class GameLauncherTests(_TempDirTest):
 
 
 class MiscTests(_TempDirTest):
-    def test_local_launcher_version_uses_the_newest(self):
+    def test_local_launcher_version_is_the_embedded_one(self):
+        # launcherVersion.txt ya no manda: un .txt "adelantado" hacía creer al
+        # launcher viejo que estaba actualizado (interfaz vieja para siempre).
         vfile = self.root / "launcherVersion.txt"
-        with mock.patch.object(launcherUpdate, "LOCAL_VERSION_FILE", str(vfile)), \
-                mock.patch.object(launcherUpdate, "LAUNCHER_VERSION", "5.3.6"):
-            vfile.write_text("5.3.5")
-            self.assertEqual(launcherUpdate.get_local_version(), "5.3.6")
-            vfile.write_text("5.4.0")
-            self.assertEqual(launcherUpdate.get_local_version(), "5.4.0")
-            vfile.unlink()
+        vfile.write_text("9.9.9")
+        with mock.patch.object(launcherUpdate, "LEGACY_VERSION_FILE", str(vfile)),                 mock.patch.object(launcherUpdate, "LAUNCHER_VERSION", "5.3.6"):
             self.assertEqual(launcherUpdate.get_local_version(), "5.3.6")
 
     def test_truncated_zip_is_rejected(self):

@@ -11,6 +11,7 @@ from core.updater import get_local_version as get_local_modpack_version
 from core.checker import is_installed, install_health, clear_stale_state
 from core.launcherUpdate import check_launcher_update, download_new_exe, apply_update
 from core import game_launcher
+from core import mods_manager
 from core.repair import (
     stage_repair,
     restore_worlds,
@@ -19,6 +20,15 @@ from core.repair import (
     find_pending_repair,
 )
 from config import MODPACK_FULL_LINK_URL, MODPACK_UPDATE_LINK_URL, ZIP_NAME
+
+
+def _keep_disabled_mods(log, mc_dir=None):
+    """El overlay/instalación trae los .jar activos: respetar lo que el
+    usuario desactivó en la página MODS."""
+    try:
+        mods_manager.reapply_disabled(mc_dir=mc_dir, log=log)
+    except Exception as exc:
+        log(f"⚠️ No se pudo conservar la lista de mods desactivados: {exc}")
 
 
 def _forget_verified():
@@ -84,6 +94,7 @@ class Worker(QThread):
                 if version and overlay_complete:
                     save_local_version(version)
 
+                _keep_disabled_mods(self.log.emit)
                 _forget_verified()
                 self._log_listing()
                 self.log.emit("🎉 ¡Listo para jugar!")
@@ -106,6 +117,7 @@ class Worker(QThread):
                         )
                     if version:
                         save_local_version(version)
+                    _keep_disabled_mods(self.log.emit)
                     _forget_verified()
                     self.log.emit("✅ Modpack actualizado")
                 else:
@@ -232,6 +244,8 @@ class RepairWorker(QThread):
                     fully_updated = False
                     self.log.emit(f"⚠️ No se pudo aplicar el overlay (no crítico): {exc}")
 
+            _keep_disabled_mods(self.log.emit, getattr(session, "minecraft_dir", None))
+
             self.status.emit("Restaurando mundos guardados...")
             restore_worlds(
                 session,
@@ -301,25 +315,35 @@ class RepairWorker(QThread):
 
 
 class LauncherUpdateWorker(QThread):
+    """
+    Busca, descarga y VERIFICA el launcher nuevo (hash + prueba de arranque
+    con su versión). Solo si todo cuadra se entrega al actualizador, que
+    cambia el .exe, lo reabre y confirma que la interfaz nueva arrancó.
+    """
     status   = Signal(str)
     progress = Signal(int)
     done     = Signal(bool)
+    failed   = Signal(str)
 
     def run(self):
         try:
-            needs, version, url = check_launcher_update(log=self.status.emit)
+            needs, version, release = check_launcher_update(log=self.status.emit)
             if not needs:
                 self.done.emit(False)
                 return
             self.status.emit(f"🆕 Nueva versión del launcher: v{version}")
-            self.status.emit("⬇️  Descargando actualización...")
-            new_exe = download_new_exe(url, log=self.status.emit, progress=self.progress.emit)
-            self.status.emit("✅ Descarga completa, reiniciando...")
+            new_exe = download_new_exe(release, log=self.status.emit, progress=self.progress.emit)
+            self.status.emit(f"✅ v{version} verificada — reiniciando para aplicarla...")
             self.done.emit(True)
-            import time; time.sleep(1)
+            import time; time.sleep(0.8)   # que la UI alcance a pintar el mensaje
+            from ui.version_list import wait_loaders
+            wait_loaders(3000)             # salir limpio (sin hilos de red a medias)
             apply_update(new_exe, version, log=self.status.emit)
+            # apply_update solo regresa en modo desarrollo.
+            self.failed.emit("Modo desarrollo: el reemplazo automático solo funciona en el .exe")
         except Exception as e:
             self.status.emit(f"⚠️ Update del launcher falló: {e} — continuando...")
+            self.failed.emit(str(e))
             self.done.emit(False)
 
 

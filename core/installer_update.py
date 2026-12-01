@@ -121,6 +121,11 @@ def process_deletions(src_root, mc_path, log):
             raise ValueError(f"Ruta insegura en {DELETE_MANIFEST}: {rel}")
 
         matches = glob.glob(pattern)   # acepta comodines: *, ?, [..]
+        # Un mod que el usuario desactivó vive como "<mod>.jar.disabled": si el
+        # pack ordena borrar el .jar, la copia desactivada también sobra
+        # (si no, quedaría una versión vieja que podría reactivarse por error).
+        if pattern.lower().endswith(".jar"):
+            matches += [m for m in glob.glob(pattern + ".disabled") if m not in matches]
 
         if not matches:
             log(f"  (ya no existe): {rel}")

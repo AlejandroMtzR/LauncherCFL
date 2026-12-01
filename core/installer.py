@@ -194,17 +194,21 @@ def install_modpack(log, progress):
         for file in old_pack:
             path = os.path.join(mods_path, file)
 
-            if os.path.exists(path) and file not in new_pack:
-                try:
-                    if os.path.isdir(path):
-                        shutil.rmtree(path)
-                    else:
-                        os.remove(path)
+            if file not in new_pack:
+                # También la copia desactivada por el usuario (<mod>.jar.disabled).
+                for victim in (path, path + ".disabled"):
+                    if not os.path.exists(victim):
+                        continue
+                    try:
+                        if os.path.isdir(victim):
+                            shutil.rmtree(victim)
+                        else:
+                            os.remove(victim)
 
-                    log(f"🗑 Eliminado: {file}")
+                        log(f"🗑 Eliminado: {os.path.basename(victim)}")
 
-                except PermissionError:
-                    log(f"⚠️ En uso (omitido): {file}")
+                    except PermissionError:
+                        log(f"⚠️ En uso (omitido): {os.path.basename(victim)}")
 
             count += 1
             percent = 30 + int((count / total) * 70)

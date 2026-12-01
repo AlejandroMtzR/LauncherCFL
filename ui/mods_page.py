@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Página MODS: dos pestañas (Descripción / Imágenes).
-- Descripción: tarjetas por categoría (ícono de color, contador, desplegable).
+Página MODS: tres pestañas.
+- Mis mods: lista REAL de la carpeta mods con interruptores para activar /
+  desactivar cada mod (ui/installed_mods.py).
+- Destacados: tarjetas por categoría (ícono de color, contador, desplegable).
 - Imágenes: descarga de Drive y muestra recuadros; el clic abre el visor
   (la señal open_image la consume MainScreen, que es dueño del visor).
 """
@@ -13,6 +15,7 @@ from PySide6.QtGui import *
 from . import theme as T
 from .components import draw_icon, FlowLayout
 from .gallery import GalleryWorker, Thumb
+from .installed_mods import InstalledModsPanel
 import qtawesome as qta
 from core.utils import resource_path
 
@@ -180,7 +183,8 @@ class HeroBanner(QFrame):
             badges = QHBoxLayout(self._badges)
             badges.setContentsMargins(0, 0, 0, 0)
             badges.setSpacing(12)
-            badges.addWidget(self._badge("fa5s.cube", "+340 MODS"))
+            self._count_badge = self._badge("fa5s.cube", "+340 MODS")
+            badges.addWidget(self._count_badge)
             badges.addWidget(self._badge("fa5s.folder", "5 CATEGORÍAS"))
             badges.addWidget(self._badge("fa5s.gamepad", "1.20.1"))
             badges.addStretch()
@@ -218,6 +222,13 @@ class HeroBanner(QFrame):
         lay.addWidget(icon_lbl)
         lay.addWidget(txt)
         return frame
+
+    def set_mod_count(self, count):
+        """Muestra el número real de mods instalados en el banner."""
+        if not self._show_text or not count:
+            return
+        lbl = self._count_badge.findChildren(QLabel)[-1]
+        lbl.setText(f"{count} MODS")
 
     def _apply_font_sizes(self, title_size, subtitle_size):
         if self._font_sizes == (title_size, subtitle_size):
@@ -301,6 +312,7 @@ class FeatureBanner(QFrame):
 
 class ModsPage(QWidget):
     open_image = Signal(list, int)   # rutas, índice -> MainScreen abre el visor
+    mods_changed = Signal()          # se activó/desactivó algún mod
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -314,18 +326,20 @@ class ModsPage(QWidget):
         lay.setContentsMargins(24, 12, 24, 12)
         lay.setSpacing(0)
 
-        self._hero = HeroBanner(resource_path("assets/mods_banner.png"))
+        self._hero = HeroBanner(resource_path("assets/mods_banner.jpg"))
         self._hero.setFixedHeight(260)
         lay.addWidget(self._hero)
         lay.addSpacing(18)
 
         # Pestañas
         tabrow = QHBoxLayout(); tabrow.setSpacing(4); tabrow.setAlignment(Qt.AlignLeft)
-        self._tab_desc = self._make_tab("Descripción"); self._tab_desc.setChecked(True)
+        self._tab_mine = self._make_tab("Mis mods"); self._tab_mine.setChecked(True)
+        self._tab_desc = self._make_tab("Destacados")
         self._tab_imgs = self._make_tab("Imágenes")
         grp = QButtonGroup(self); grp.setExclusive(True)
-        grp.addButton(self._tab_desc); grp.addButton(self._tab_imgs)
-        tabrow.addWidget(self._tab_desc); tabrow.addWidget(self._tab_imgs); tabrow.addStretch()
+        for b in (self._tab_mine, self._tab_desc, self._tab_imgs):
+            grp.addButton(b); tabrow.addWidget(b)
+        tabrow.addStretch()
         lay.addLayout(tabrow)
 
         line = QFrame(); line.setFixedHeight(1)
@@ -333,16 +347,53 @@ class ModsPage(QWidget):
         lay.addWidget(line); lay.addSpacing(14)
 
         self._stack = QStackedWidget(); self._stack.setStyleSheet("background:transparent;")
-        self._stack.addWidget(self._build_desc_tab())   # 0
-        self._stack.addWidget(self._build_imgs_tab())    # 1
+        self._installed = InstalledModsPanel()
+        self._installed.changed.connect(self.mods_changed)
+        self._installed.count_changed.connect(self._hero.set_mod_count)
+        self._stack.addWidget(self._installed)           # 0
+        self._desc_tab = None                            # 1 (se construye al abrirla)
+        self._stack.addWidget(QWidget())
+        self._stack.addWidget(self._build_imgs_tab())    # 2
         lay.addWidget(self._stack, 1)
 
-        self._tab_desc.clicked.connect(lambda: self._stack.setCurrentIndex(0))
+        self._tab_mine.clicked.connect(lambda: self._show_tab(0))
+        self._tab_desc.clicked.connect(lambda: self._show_tab(1))
         self._tab_imgs.clicked.connect(self._on_imgs_tab)
+
+    # ── API para MainScreen ───────────────────────────────────────
+    def set_game_running(self, running):
+        self._installed.set_game_running(running)
+
+    def set_busy(self, busy):
+        self._installed.set_busy(busy)
+
+    def mark_dirty(self):
+        self._installed.mark_dirty()
+
+    def _show_tab(self, idx):
+        if idx == 1 and self._desc_tab is None:
+            # Construcción perezosa: acelera el arranque del launcher.
+            self._desc_tab = self._build_desc_tab()
+            old = self._stack.widget(1)
+            self._stack.insertWidget(1, self._desc_tab)
+            self._stack.removeWidget(old)
+            old.deleteLater()
+        self._stack.setCurrentIndex(idx)
+        self._apply_hero_height()
+
+    def _apply_hero_height(self):
+        # En "Mis mods" el banner se compacta para dejar sitio a la lista.
+        h = self.height()
+        if self._stack.currentIndex() == 0:
+            target = max(96, min(150, int(h * 0.20)))
+        else:
+            target = max(150, min(260, int(h * 0.38)))
+        if self._hero.height() != target:
+            self._hero.setFixedHeight(target)
 
     def resizeEvent(self, e):
         # El banner cede espacio en ventanas bajas para que la lista se vea.
-        self._hero.setFixedHeight(max(150, min(260, int(self.height() * 0.38))))
+        self._apply_hero_height()
         super().resizeEvent(e)
 
     def _make_tab(self, text):
@@ -439,7 +490,7 @@ class ModsPage(QWidget):
         return wrap
 
     def _on_imgs_tab(self):
-        self._stack.setCurrentIndex(1)
+        self._show_tab(2)
         self._start_gallery()
 
     # ── galería ───────────────────────────────────────────────────
@@ -471,13 +522,13 @@ class ModsPage(QWidget):
         self._worker.finished_all.connect(self._on_gallery_done)
         self._worker.start()
 
-    def _on_image_ready(self, index, path):
-        px = QPixmap(path)
-        if px.isNull():
+    def _on_image_ready(self, index, path, thumb):
+        # La miniatura ya viene decodificada y escalada desde el hilo.
+        if thumb is None or thumb.isNull():
             self._on_image_fail(index); return
         self._thumb_px[index] = path
         if index in self._thumbs:
-            self._thumbs[index].set_pixmap(px)
+            self._thumbs[index].set_image(thumb)
 
     def _on_image_fail(self, index):
         if index in self._thumbs:

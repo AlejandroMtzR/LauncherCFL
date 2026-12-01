@@ -18,7 +18,7 @@ from .mods_page import ModsPage, HeroBanner
 from .version_dialog import VersionDialog
 from .version_list import VersionList
 from core.utils import resource_path, max_game_ram_gb, total_ram_gb
-from core.launcherUpdate import get_local_version as get_launcher_version
+from core.launcherUpdate import current_version as get_launcher_version
 from core.updater import get_local_version as get_local_modpack_version
 from core import accounts, checker, paths, game_launcher
 from core.game_launcher import MODPACK_FORGE_VERSION
@@ -34,6 +34,13 @@ LOGO_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 SIDEBAR_W = 196
 
 LAUNCHER_VERSION = get_launcher_version()
+
+
+def set_qss(widget, qss):
+    """setStyleSheet repinta/re-pule el widget y sus hijos AUNQUE el estilo sea
+    idéntico; en rutas calientes (progreso, cambios de estado) eso se nota."""
+    if widget.styleSheet() != qss:
+        widget.setStyleSheet(qss)
 
 
 def _installed_modpack_version():
@@ -221,13 +228,13 @@ class MainScreen(QWidget):
         # ── Pill de estado (punto + textos) ───────────────────────
         self._sb_status = QFrame()
         self._sb_status.setObjectName("sbStatus")
-        self._sb_status.setStyleSheet(
+        set_qss(self._sb_status, 
             f"QFrame#sbStatus {{ background:{T.rgba(T.OK,0.08)};"
             f" border:1px solid {T.rgba(T.OK,0.22)}; border-radius:10px; }}")
         ss = QHBoxLayout(self._sb_status)
         ss.setContentsMargins(11, 9, 11, 9); ss.setSpacing(9)
         self._sb_status_dot = QLabel("●")
-        self._sb_status_dot.setStyleSheet(f"color:{T.OK}; font-size:11px; background:transparent; border:none;")
+        set_qss(self._sb_status_dot, f"color:{T.OK}; font-size:11px; background:transparent; border:none;")
         ss.addWidget(self._sb_status_dot, alignment=Qt.AlignVCenter)
         st_col = QVBoxLayout(); st_col.setSpacing(0)
         self._sb_status_title = QLabel("Verificando…")
@@ -303,6 +310,7 @@ class MainScreen(QWidget):
         self._pages.addWidget(self._build_modpacks_page()) # 1
         self._mods_page = ModsPage()
         self._mods_page.open_image.connect(self._open_lightbox)
+        self._mods_page.mods_changed.connect(self._on_mods_toggled)
         self._pages.addWidget(self._mods_page)            # 2
         self._pages.addWidget(self._build_ajustes_page()) # 3
         cl.addWidget(self._pages)
@@ -372,7 +380,7 @@ class MainScreen(QWidget):
         hl.setSpacing(12)
 
         # ── HERO con texto encima (alto adaptable, ver resizeEvent) ───
-        self._home_banner = HeroBanner(resource_path("assets/home_banner.png"), show_text=False)
+        self._home_banner = HeroBanner(resource_path("assets/home_banner.jpg"), show_text=False)
         self._home_banner.setFixedHeight(150)
         bl_ = self._home_banner.layout()
         bl_.setContentsMargins(30, 14, 30, 16)
@@ -381,7 +389,7 @@ class MainScreen(QWidget):
         hero_eyebrow.setStyleSheet(f"font-family:'{T.FONT}'; font-size:10px; font-weight:800;"
                                    f" color:{T.ACCENT_HI}; letter-spacing:4px; background:transparent;")
         self._hero_title = QLabel("¿Qué quieres jugar hoy?")
-        self._hero_title.setStyleSheet(f"font-family:'{T.FONT}'; font-size:28px; font-weight:900;"
+        set_qss(self._hero_title, f"font-family:'{T.FONT}'; font-size:28px; font-weight:900;"
                                        " color:#ffffff; background:transparent;")
         self._hero_sub = QLabel("Elige el modpack o cualquier versión de Minecraft.")
         self._hero_sub.setStyleSheet(f"font-family:'{T.FONT}'; font-size:12px;"
@@ -442,7 +450,7 @@ class MainScreen(QWidget):
         self._home_icon_box = QLabel("CFL")
         self._home_icon_box.setAlignment(Qt.AlignCenter)
         self._home_icon_box.setFixedSize(74, 74)
-        self._home_icon_box.setStyleSheet(
+        set_qss(self._home_icon_box, 
             f"font-family:'{T.FONT}'; font-size:17px; font-weight:900; color:{T.ACCENT};"
             f" background:{T.rgba(T.ACCENT, 0.10)}; border:1px solid {T.rgba(T.ACCENT, 0.70)};"
             " border-radius:10px;")
@@ -851,7 +859,7 @@ class MainScreen(QWidget):
 
         head = QHBoxLayout()
         self._st_lbl = QLabel("INICIANDO")
-        self._st_lbl.setStyleSheet(f"font-family:'{T.FONT}'; font-size:10px; font-weight:700;"
+        set_qss(self._st_lbl, f"font-family:'{T.FONT}'; font-size:10px; font-weight:700;"
                                    f" color:{T.ACCENT_HI}; letter-spacing:3px;")
         self._pct_lbl = QLabel("")
         self._pct_lbl.setStyleSheet(f"font-family:'{T.FONT_MONO}'; font-size:9px; color:{T.MUTED};")
@@ -928,10 +936,10 @@ class MainScreen(QWidget):
                 color, title, sub = T.WARN, "Falta actualizar", ht
             else:
                 color, title, sub = T.OK, "Todo actualizado", "Listo para jugar"
-        self._sb_status.setStyleSheet(
+        set_qss(self._sb_status, 
             f"QFrame#sbStatus {{ background:{T.rgba(color,0.08)};"
             f" border:1px solid {T.rgba(color,0.22)}; border-radius:10px; }}")
-        self._sb_status_dot.setStyleSheet(f"color:{color}; font-size:11px; background:transparent; border:none;")
+        set_qss(self._sb_status_dot, f"color:{color}; font-size:11px; background:transparent; border:none;")
         self._sb_status_title.setText(title)
         fm = self._sb_status_sub.fontMetrics()
         self._sb_status_sub.setText(fm.elidedText(sub, Qt.ElideRight, 128))
@@ -1173,7 +1181,7 @@ class MainScreen(QWidget):
             return
         self._card_style_key = style
         accent = T.ACCENT if on else T.INFO
-        self._home_modpack_card.setStyleSheet(f"""
+        set_qss(self._home_modpack_card, f"""
             QFrame#homeModpackCard {{
                 background: {T.rgba(T.CARD_HI, 0.92)};
                 border: 1px solid {T.rgba(accent, 0.70)};
@@ -1189,7 +1197,7 @@ class MainScreen(QWidget):
                         px.scaled(50, 50, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             else:
                 self._home_icon_box.setPixmap(make_icon("cube", 44, T.INFO).pixmap(44, 44))
-            self._home_icon_box.setStyleSheet(
+            set_qss(self._home_icon_box, 
                 f"font-family:'{T.FONT}'; font-size:17px; font-weight:900; color:{accent};"
                 f" background:{T.rgba(accent, 0.10)}; border:1px solid {T.rgba(accent, 0.70)};"
                 " border-radius:10px;")
@@ -1236,7 +1244,7 @@ class MainScreen(QWidget):
         return os.path.isfile(os.path.join(paths.get_minecraft_dir(), "versions", vid, f"{vid}.json"))
 
     def _set_label_color(self, label, color, size=12):
-        label.setStyleSheet(f"font-family:'{T.FONT}'; font-size:{size}px; color:{color};"
+        set_qss(label, f"font-family:'{T.FONT}'; font-size:{size}px; color:{color};"
                             " background:transparent;")
 
     def _update_home_state(self):
@@ -1252,7 +1260,7 @@ class MainScreen(QWidget):
         elif health_color == T.WARN and self._state == self.S_READY:
             badge, color = "FALTA ACTUALIZAR", T.WARN
         self._home_badge.setText(badge)
-        self._home_badge.setStyleSheet(self._badge_qss(color))
+        set_qss(self._home_badge, self._badge_qss(color))
 
         ready_line = (
             "Listo para jugar"
@@ -1339,7 +1347,7 @@ class MainScreen(QWidget):
 
         if getattr(self, "_recovery_required", False):
             self._home_badge.setText("RECUPERACIÓN")
-            self._home_badge.setStyleSheet(self._badge_qss(T.ERROR))
+            set_qss(self._home_badge, self._badge_qss(T.ERROR))
             self._main_btn.setMode("install")
             self._main_btn.setText("REVISAR RESPALDO")
             self._main_btn.setEnabled(False)
@@ -1397,7 +1405,7 @@ class MainScreen(QWidget):
         cv = QVBoxLayout(card)
         cv.setContentsMargins(18, 18, 18, 18)
         cv.setSpacing(11)
-        cv.addWidget(CoverArt(resource_path("assets/home_hero.png")), alignment=Qt.AlignCenter)
+        cv.addWidget(CoverArt(resource_path("assets/home_hero.jpg")), alignment=Qt.AlignCenter)
 
         self._modpack_card_badge = QLabel("VERIFICANDO")
         self._modpack_card_badge.setAlignment(Qt.AlignCenter)
@@ -1473,7 +1481,7 @@ class MainScreen(QWidget):
         self._modpack_action_btn.setMode(mode)
         self._modpack_action_btn.setEnabled(enabled)
         self._modpack_card_badge.setText(badge)
-        self._modpack_card_badge.setStyleSheet(self._badge_qss(color))
+        set_qss(self._modpack_card_badge, self._badge_qss(color))
         self._modpack_status_lbl.setText(status)
 
         if getattr(self, "_game_running", False) and self._state == self.S_READY:
@@ -1485,13 +1493,21 @@ class MainScreen(QWidget):
             self._modpack_action_btn.setText("REVISAR RESPALDO")
             self._modpack_action_btn.setEnabled(False)
             self._modpack_card_badge.setText("RECUPERACIÓN")
-            self._modpack_card_badge.setStyleSheet(self._badge_qss(T.ERROR))
+            set_qss(self._modpack_card_badge, self._badge_qss(T.ERROR))
             self._modpack_status_lbl.setText("Recuperación manual necesaria")
+
+    def _on_mods_toggled(self):
+        # Contadores de Inicio / barra lateral con el estado real.
+        self._invalidate_health()
+        self._update_home_state()
+        self._sidebar_status_update()
 
     def set_game_running(self, running):
         """Llamado desde MainWindow: bloquea/desbloquea Jugar según si el
         juego sigue vivo."""
         self._game_running = bool(running)
+        if hasattr(self, "_mods_page"):
+            self._mods_page.set_game_running(self._game_running)
         self._update_home_state()
         self._update_modpack_page_state()
         self._refresh_repair_button()
@@ -2323,13 +2339,16 @@ class MainScreen(QWidget):
             self._home_banner.setFixedHeight(banner_h)
             self._hero_sub.setVisible(banner_h >= 130)
             size = 28 if banner_h >= 130 else 22
-            self._hero_title.setStyleSheet(f"font-family:'{T.FONT}'; font-size:{size}px;"
+            set_qss(self._hero_title, f"font-family:'{T.FONT}'; font-size:{size}px;"
                                            " font-weight:900; color:#ffffff; background:transparent;")
 
     # ── Máquina de estados ────────────────────────────────────────
     def set_state(self, state, remote_version=""):
         changed = state != self._state
         self._state = state
+        if hasattr(self, "_mods_page"):
+            # Con instalación/actualización/juego en marcha no se tocan los mods.
+            self._mods_page.set_busy(state == self.S_BUSY)
         self._invalidate_health()
         if state != self.S_BUSY:
             self._busy_text = ""
@@ -2348,7 +2367,7 @@ class MainScreen(QWidget):
             self._set_st("ACTUALIZACIÓN DISPONIBLE", T.INFO2)
             if remote_version:
                 self._ver_badge.setText(f"Nueva versión v{remote_version}")
-                self._ver_badge.setStyleSheet(self._ver_badge_qss(T.INFO2))
+                set_qss(self._ver_badge, self._ver_badge_qss(T.INFO2))
             if changed:
                 self._log.append_log(
                     "⬆️ Hay una actualización disponible. Se recomienda actualizar antes de iniciar."
@@ -2392,7 +2411,7 @@ class MainScreen(QWidget):
 
     def _set_st(self, text, color):
         self._st_lbl.setText(text)
-        self._st_lbl.setStyleSheet(f"font-family:'{T.FONT}'; font-size:10px; font-weight:700;"
+        set_qss(self._st_lbl, f"font-family:'{T.FONT}'; font-size:10px; font-weight:700;"
                                   f" color:{color}; letter-spacing:3px;")
 
     def set_done_ok(self):
@@ -2443,7 +2462,7 @@ class MainScreen(QWidget):
     def update_version_badge(self, version=None):
         version = version or self._current_version
         self._ver_badge.setText(f"Modpack v{version}" if version else "Modpack")
-        self._ver_badge.setStyleSheet(self._ver_badge_qss(T.ACCENT_HI))
+        set_qss(self._ver_badge, self._ver_badge_qss(T.ACCENT_HI))
 
     def set_maximized(self, maximized):
         """MainWindow avisa para cambiar el ícono del botón maximizar."""

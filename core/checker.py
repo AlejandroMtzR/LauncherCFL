@@ -13,22 +13,43 @@ MAX_MISSING_RATIO = 0.30
 # =========================================================================
 # LISTADO REAL DE MODS
 # =========================================================================
-def list_installed_mods(mc_dir=None):
-    """Lista de nombres de .jar realmente presentes en <minecraft>/mods."""
+def _scan_mod_files(mc_dir=None):
+    """(activos, desactivados): nombres de .jar y de .jar.disabled en <minecraft>/mods."""
     mc_dir = mc_dir or get_minecraft_dir()
     mods_dir = os.path.join(mc_dir, "mods")
     if not os.path.isdir(mods_dir):
-        return []
-    # Solo ARCHIVOS .jar: las carpetas que algunos mods crean dentro de mods/
+        return [], []
+    enabled, disabled = [], []
+    # Solo ARCHIVOS: las carpetas que algunos mods crean dentro de mods/
     # no son mods y nunca deben contarse (ni como instaladas ni como faltantes).
     try:
         with os.scandir(mods_dir) as entries:
-            return sorted(
-                e.name for e in entries
-                if e.name.lower().endswith(".jar") and e.is_file()
-            )
+            for e in entries:
+                low = e.name.lower()
+                if low.endswith(".jar"):
+                    bucket = enabled
+                elif low.endswith(".jar.disabled"):
+                    bucket = disabled
+                else:
+                    continue
+                try:
+                    if e.is_file():
+                        bucket.append(e.name)
+                except OSError:
+                    continue
     except OSError:
-        return []
+        return [], []
+    return sorted(enabled), sorted(disabled)
+
+
+def list_installed_mods(mc_dir=None):
+    """Lista de nombres de .jar ACTIVOS realmente presentes en <minecraft>/mods."""
+    return _scan_mod_files(mc_dir)[0]
+
+
+def list_disabled_mods(mc_dir=None):
+    """Mods que el usuario desactivó (archivos .jar.disabled)."""
+    return _scan_mod_files(mc_dir)[1]
 
 
 def read_text_lines(path):
@@ -71,7 +92,10 @@ def install_health(mc_dir=None):
     Devuelve un dict con el estado real en disco. Útil para loguear el listado.
     """
     mc_dir = mc_dir or get_minecraft_dir()
-    have = set(list_installed_mods(mc_dir))
+    enabled, disabled = _scan_mod_files(mc_dir)
+    # Un mod desactivado por el usuario (.jar.disabled) SIGUE instalado: no
+    # debe contarse como faltante ni disparar "reinstalar" / "falta actualizar".
+    have = set(enabled) | {d[: -len(".disabled")] for d in disabled}
     want = expected_mod_set()
     # Windows no distingue mayúsculas en nombres de archivo.
     have_lower = {m.lower() for m in have}
@@ -80,6 +104,8 @@ def install_health(mc_dir=None):
         "mc_dir": mc_dir,
         "mods_dir_exists": os.path.isdir(os.path.join(mc_dir, "mods")),
         "have_count": len(have),
+        "enabled_count": len(enabled),
+        "disabled_count": len(disabled),
         "want_count": len(want),
         "missing_count": len(missing),
         "missing_sample": sorted(missing)[:10],

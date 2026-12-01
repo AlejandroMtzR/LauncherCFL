@@ -88,9 +88,27 @@ def is_image_file(path):
     return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
 
 
+THUMB_W, THUMB_H = 356, 220   # 2x del recuadro (pantallas HiDPI)
+
+
+def _make_thumb(path):
+    """Decodifica y escala EN EL HILO de fondo (antes se hacía en el de la UI
+    con la foto completa y la ventana se trababa al abrir la pestaña)."""
+    reader = QImageReader(path)
+    reader.setAutoTransform(True)
+    size = reader.size()
+    if size.isValid() and size.width() > 0 and size.height() > 0:
+        ratio = max(THUMB_W / size.width(), THUMB_H / size.height())
+        if ratio < 1:
+            reader.setScaledSize(QSize(max(1, int(size.width() * ratio)),
+                                       max(1, int(size.height() * ratio))))
+    img = reader.read()
+    return img
+
+
 class GalleryWorker(QThread):
     """Descarga (con caché) las imágenes de la lista en segundo plano."""
-    image_ready  = Signal(int, str)   # índice, ruta local
+    image_ready  = Signal(int, str, object)   # índice, ruta local, QImage miniatura
     image_fail   = Signal(int)        # índice
     finished_all = Signal(int)        # cuántas se cargaron
 
@@ -121,7 +139,11 @@ class GalleryWorker(QThread):
                         if os.path.exists(tmp):
                             os.remove(tmp)
                 if os.path.exists(path):
-                    self.image_ready.emit(i, path); ok += 1
+                    thumb = _make_thumb(path)
+                    if thumb.isNull():
+                        self.image_fail.emit(i)
+                        continue
+                    self.image_ready.emit(i, path, thumb); ok += 1
                 else:
                     self.image_fail.emit(i)
             except Exception:
@@ -143,6 +165,9 @@ class Thumb(QWidget):
         self._hover = False
         self.setFixedSize(178, 110)
         self.setCursor(Qt.PointingHandCursor)
+
+    def set_image(self, img):
+        self.set_pixmap(QPixmap.fromImage(img))
 
     def set_pixmap(self, pix):
         # Se escala una sola vez (al doble para pantallas HiDPI); antes se
@@ -259,10 +284,10 @@ class Lightbox(QWidget):
                 self._loaded_path = path
                 self._loaded_px = QPixmap(path)   # leer de disco solo al cambiar
             px = self._loaded_px
-            if not px.isNull():
-                px = px.scaled(max(50, w - margin * 2), max(50, h - margin * 2),
-                               Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                self._img.setPixmap(px)
+            target = QSize(max(50, w - margin * 2), max(50, h - margin * 2))
+            if px is not None and not px.isNull() and getattr(self, "_scaled_for", None) != (path, target):
+                self._scaled_for = (path, target)
+                self._img.setPixmap(px.scaled(target, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         self._img.setGeometry(margin, margin, max(50, w - margin * 2), max(50, h - margin * 2))
         self._prev_b.move(18, h // 2 - 22)
         self._next_b.move(w - 18 - 44, h // 2 - 22)
@@ -272,6 +297,15 @@ class Lightbox(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e); self._layout_controls()
+
+    def hideEvent(self, e):
+        # Liberar la foto grande al cerrar el visor (memoria).
+        super().hideEvent(e)
+        self._loaded_path = None
+        self._loaded_px = None
+        self._scaled_for = None
+        if hasattr(self, "_img"):      # __init__ llama a hide() antes de crearlo
+            self._img.clear()
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:  self.close_box()

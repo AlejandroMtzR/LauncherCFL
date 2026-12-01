@@ -28,6 +28,17 @@ ROLE_SUB = Qt.UserRole + 2       # texto secundario a la derecha
 _LIVE_LOADERS = set()
 
 
+def wait_loaders(ms=3000):
+    """Esperar a que terminen las cargas en curso antes de os._exit: matar el
+    proceso con un hilo a mitad de una conexión TLS puede abortarlo."""
+    for t in list(_LIVE_LOADERS):
+        try:
+            if t.isRunning():
+                t.wait(ms)
+        except RuntimeError:
+            pass
+
+
 def _qcolor(hex_color, alpha=1.0):
     c = QColor(hex_color)
     c.setAlphaF(max(0.0, min(1.0, alpha)))
